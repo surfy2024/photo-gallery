@@ -27,6 +27,7 @@ from html import escape
 from collections import OrderedDict
 
 from PIL import Image
+from PIL import ImageOps
 from PIL.ExifTags import TAGS, GPSTAGS
 from PIL.ExifTags import Base as BaseTags
 
@@ -83,7 +84,6 @@ def _convert_gps_value(value):
     except (TypeError, ValueError):
         return None
 
-
 def extract_exif_pillow(image_path):
     """使用 Pillow 提取 EXIF 数据。"""
     try:
@@ -133,7 +133,6 @@ def extract_exif_pillow(image_path):
         print(f"  [警告] Pillow EXIF 提取失败 {image_path}: {e}")
         return {}
 
-
 def extract_exif_rawpy(image_path):
     """使用 rawpy 提取 RAW 文件的 EXIF 数据。"""
     try:
@@ -180,7 +179,6 @@ def extract_exif_rawpy(image_path):
         print(f"  [警告] rawpy EXIF 提取失败 {image_path}: {e}")
         return {}
 
-
 def extract_exif(image_path):
     """提取图片 EXIF 数据（自动选择 Pillow 或 rawpy）。"""
     ext = Path(image_path).suffix.lower()
@@ -191,7 +189,6 @@ def extract_exif(image_path):
         return extract_exif_rawpy(image_path)
     else:
         return {}
-
 
 # ============================================================
 # GPS 处理
@@ -229,7 +226,6 @@ def extract_gps_coordinates(exif_data):
     except Exception as e:
         print(f"  [警告] GPS 坐标解析失败: {e}")
         return None, None
-
 
 def reverse_geocode(lat, lon):
     """使用 Nominatim 逆向地理编码，获取地名。"""
@@ -277,7 +273,6 @@ def reverse_geocode(lat, lon):
 
     return None
 
-
 # ============================================================
 # 图片处理
 # ============================================================
@@ -304,6 +299,9 @@ def generate_thumbnail(src_path, thumb_path):
         else:
             img = Image.open(src_path)
 
+        # 自动应用 EXIF 方向标签，确保照片正向显示
+        img = ImageOps.exif_transpose(img)
+
         # 保持宽高比缩放
         img = img.convert('RGB')
         img.thumbnail(THUMBNAIL_SIZE, Image.LANCZOS)
@@ -316,7 +314,6 @@ def generate_thumbnail(src_path, thumb_path):
     except Exception as e:
         print(f"  [错误] 缩略图生成失败 {src_path}: {e}")
         return False
-
 
 def resize_full_image(src_path, dst_path):
     """缩放全尺寸图片（限制最大尺寸）。"""
@@ -333,6 +330,9 @@ def resize_full_image(src_path, dst_path):
                 return False
         else:
             img = Image.open(src_path)
+
+        # 自动应用 EXIF 方向标签，确保照片正向显示
+        img = ImageOps.exif_transpose(img)
 
         img = img.convert('RGB')
 
@@ -351,7 +351,6 @@ def resize_full_image(src_path, dst_path):
     except Exception as e:
         print(f"  [错误] 全尺寸图处理失败 {src_path}: {e}")
         return False
-
 
 # ============================================================
 # 照片元数据提取
@@ -462,7 +461,6 @@ def extract_photo_metadata(file_path, output_dir, photo_id, reverse_geocode_enab
 
     return metadata
 
-
 # ============================================================
 # HTML / CSS / JS 生成
 # ============================================================
@@ -551,7 +549,7 @@ img {
 
 .gallery-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(var(--grid-cols, 3), 1fr);
     gap: 24px;
 }
 
@@ -805,7 +803,7 @@ img {
 /* 响应式 */
 @media (max-width: 768px) {
     .gallery-grid {
-        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        grid-template-columns: repeat(var(--grid-cols-768, 2), 1fr);
         gap: 16px;
     }
 
@@ -837,8 +835,429 @@ img {
         padding: 20px 12px 40px;
     }
 }
-'''
 
+/* ============================================================
+   交互功能样式
+   ============================================================ */
+
+/* ---- 标题编辑 ---- */
+
+.gallery-header {
+    position: relative;
+}
+
+.title-wrapper {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.title-text {
+    outline: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    transition: background var(--transition);
+}
+
+.title-text:hover {
+    background: rgba(212, 120, 59, 0.1);
+}
+
+.title-text:focus {
+    background: rgba(212, 120, 59, 0.15);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.edit-icon-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 1.1rem;
+    color: var(--text-muted);
+    padding: 4px 8px;
+    border-radius: 4px;
+    transition: all var(--transition);
+    font-family: var(--font);
+}
+
+.edit-icon-btn:hover {
+    color: var(--accent);
+    background: rgba(212, 120, 59, 0.1);
+}
+
+/* ---- 照片卡片删除按钮 ---- */
+
+.photo-card {
+    position: relative;
+}
+
+.card-delete-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity var(--transition), background var(--transition);
+    z-index: 2;
+}
+
+.photo-card:hover .card-delete-btn {
+    opacity: 1;
+}
+
+.card-delete-btn:hover {
+    background: rgba(220, 53, 69, 0.85);
+}
+
+/* ---- 已删除照片计数栏 ---- */
+
+.deleted-bar {
+    text-align: center;
+    padding: 12px 20px;
+    margin-bottom: 24px;
+    background: rgba(220, 53, 69, 0.08);
+    border: 1px solid rgba(220, 53, 69, 0.2);
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+    display: none;
+}
+
+.deleted-bar.visible {
+    display: block;
+}
+
+.deleted-bar .restore-btn {
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+    margin-left: 8px;
+    text-decoration: underline;
+}
+
+/* ---- 详情页：旋转控制 ---- */
+
+.rotate-controls {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 16px;
+}
+
+.rotate-btn {
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 0.88rem;
+    color: var(--text);
+    transition: all var(--transition);
+    font-family: var(--font);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rotate-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(212, 120, 59, 0.05);
+}
+
+.photo-main img.rotatable {
+    transition: transform 0.3s ease;
+}
+
+/* ---- 详情页：编辑地点和备注 ---- */
+
+.editable-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.editable-field .field-label {
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    flex-shrink: 0;
+    min-width: 60px;
+    padding-top: 6px;
+}
+
+.editable-field .field-input {
+    flex: 1;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.92rem;
+    font-family: var(--font);
+    color: var(--text);
+    background: var(--card-bg);
+    transition: border-color var(--transition);
+    width: 100%;
+}
+
+.editable-field .field-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(212, 120, 59, 0.15);
+}
+
+.editable-field .field-input[readonly] {
+    background: transparent;
+    border-color: transparent;
+    cursor: pointer;
+}
+
+.editable-field .field-input[readonly]:hover {
+    background: rgba(212, 120, 59, 0.05);
+    border-color: var(--border);
+}
+
+.notes-section {
+    margin-top: 16px;
+}
+
+.notes-section h4 {
+    font-size: 0.88rem;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+
+.notes-textarea {
+    width: 100%;
+    min-height: 80px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.92rem;
+    font-family: var(--font);
+    color: var(--text);
+    background: var(--card-bg);
+    resize: vertical;
+    transition: border-color var(--transition);
+    line-height: 1.5;
+}
+
+.notes-textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(212, 120, 59, 0.15);
+}
+
+.notes-textarea::placeholder {
+    color: var(--text-muted);
+}
+
+/* ---- 详情页：删除按钮 ---- */
+
+.delete-photo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 20px;
+    background: #fff;
+    color: #dc3545;
+    border: 1px solid #dc3545;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-family: var(--font);
+    transition: all var(--transition);
+    margin-top: 16px;
+}
+
+.delete-photo-btn:hover {
+    background: #dc3545;
+    color: #fff;
+}
+
+/* ---- 保存提示 ---- */
+
+.save-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--text);
+    color: #fff;
+    padding: 10px 24px;
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    transition: transform 0.3s ease;
+    z-index: 9999;
+    pointer-events: none;
+}
+
+.save-toast.visible {
+    transform: translateX(-50%) translateY(0);
+}
+
+/* ---- 卡片备注 ---- */
+
+.card-notes {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    background: rgba(212, 120, 59, 0.06);
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: none;
+}
+
+.card-notes.visible {
+    display: block;
+}
+
+/* ---- 存储模式指示器 ---- */
+
+.storage-indicator {
+    position: fixed;
+    bottom: 12px;
+    right: 12px;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    padding: 4px 10px;
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.storage-indicator .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #28a745;
+}
+
+.storage-indicator.local .dot {
+    background: #ffc107;
+}
+
+/* ---- 分页 / 每页数量选择 ---- */
+
+.photo-card.deleted-hidden {
+    display: none !important;
+}
+
+.page-size-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+}
+
+.page-size-bar label {
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.page-size-select {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    font-family: var(--font);
+    color: var(--text);
+    background: var(--card-bg);
+    cursor: pointer;
+    transition: border-color var(--transition);
+}
+
+.page-size-select:hover,
+.page-size-select:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.load-more-bar {
+    text-align: center;
+    padding: 24px 0 16px;
+}
+
+.load-more-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 28px;
+    background: var(--card-bg);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 0.92rem;
+    font-weight: 600;
+    font-family: var(--font);
+    transition: all var(--transition);
+}
+
+.load-more-btn:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
+.load-more-info {
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+/* ---- 存储加载遮罩 ---- */
+
+.storage-loading {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9998;
+    transition: opacity 0.3s ease;
+}
+
+.storage-loading.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.storage-loading .spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+'''
 
 def generate_index_html(photos, title):
     """生成画廊首页 HTML。"""
@@ -852,17 +1271,23 @@ def generate_index_html(photos, title):
         pid = p['id']
 
         cards_html.append(f'''
-            <a class="photo-card" href="photo.html?id={pid}">
-                <div class="thumb-wrapper">
-                    <img src="thumbs/{pid}.jpg" alt="{escape(p.get('filename', ''))}" loading="lazy">
-                </div>
-                <div class="card-info">
-                    <div class="card-date">📷 {escape(date)}</div>
-                    <div class="card-location">📍 {escape(loc)}</div>
-                    <div class="card-camera">{escape(camera)}</div>
-                </div>
-            </a>
+            <div class="photo-card" data-photo-id="{pid}">
+                <button class="card-delete-btn" onclick="deletePhoto('{pid}', event)" title="删除照片">✕</button>
+                <a href="photo.html?id={pid}">
+                    <div class="thumb-wrapper">
+                        <img src="thumbs/{pid}.jpg" alt="{escape(p.get('filename', ''))}" loading="lazy">
+                    </div>
+                    <div class="card-info">
+                        <div class="card-date">📷 {escape(date)}</div>
+                        <div class="card-location" data-original="{escape(loc)}">📍 {escape(loc)}</div>
+                        <div class="card-notes" data-photo-id="{pid}"></div>
+                        <div class="card-camera">{escape(camera)}</div>
+                    </div>
+                </a>
+            </div>
         ''')
+
+    photos_json = json.dumps(photos_sorted, ensure_ascii=False, default=str)
 
     return f'''<!DOCTYPE html>
 <html lang="zh-CN">
@@ -874,19 +1299,251 @@ def generate_index_html(photos, title):
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
 <body>
+    <div class="storage-loading" id="storage-loading">
+        <div class="spinner"></div>
+    </div>
     <div class="gallery-container">
         <header class="gallery-header">
-            <h1>🌍 {escape(title)}</h1>
-            <p class="subtitle">共 {len(photos_sorted)} 张照片 · {photos_sorted[-1]['date_display'] if photos_sorted else ''} ~ {photos_sorted[0]['date_display'] if photos_sorted else ''}</p>
+            <div class="title-wrapper">
+                <h1>🌍 <span class="title-text" id="gallery-title" contenteditable="true" spellcheck="false">{escape(title)}</span></h1>
+                <button class="edit-icon-btn" onclick="saveTitle()" title="保存标题">💾</button>
+            </div>
+            <p class="subtitle" id="gallery-subtitle">共 {len(photos_sorted)} 张照片 · {photos_sorted[-1]['date_display'] if photos_sorted else ''} ~ {photos_sorted[0]['date_display'] if photos_sorted else ''}</p>
+            <div class="page-size-bar">
+                <label>每行显示</label>
+                <select class="page-size-select" id="grid-cols-select" onchange="changeGridCols(this.value)">
+                    <option value="2">2 列</option>
+                    <option value="3">3 列</option>
+                    <option value="4">4 列</option>
+                    <option value="5">5 列</option>
+                    <option value="6">6 列</option>
+                </select>
+            </div>
         </header>
-        <div class="gallery-grid">
+        <div class="deleted-bar" id="deleted-bar">
+            🗑 已删除 <span id="deleted-count">0</span> 张照片
+            <span class="restore-btn" onclick="restoreAllDeleted()">恢复全部</span>
+        </div>
+        <div class="gallery-grid" id="gallery-grid">
             {''.join(cards_html)}
         </div>
     </div>
+    <div class="save-toast" id="save-toast">已保存</div>
+    <div class="storage-indicator" id="storage-indicator" style="display:none;">
+        <span class="dot"></span>
+        <span id="storage-mode-text">加载中</span>
+    </div>
+    <script>
+        var ALL_PHOTOS = {photos_json};
+    </script>
+    <script src="js/storage.js"></script>
+    <script>
+        // ---- 页面初始化 ----
+        GalleryStorage.init().then(function() {{
+            // 隐藏加载遮罩
+            var loading = document.getElementById('storage-loading');
+            if (loading) loading.classList.add('hidden');
+            setTimeout(function() {{ if (loading) loading.style.display = 'none'; }}, 300);
+
+            // 显示存储模式指示器
+            var indicator = document.getElementById('storage-indicator');
+            var modeText = document.getElementById('storage-mode-text');
+            indicator.style.display = 'flex';
+            if (GalleryStorage.isServerMode()) {{
+                modeText.textContent = '数据已持久化';
+                indicator.classList.remove('local');
+            }} else {{
+                modeText.textContent = '本地模式';
+                indicator.classList.add('local');
+            }}
+
+            // 应用标题
+            var savedTitle = GalleryStorage.getTitle();
+            if (savedTitle) {{
+                document.getElementById('gallery-title').textContent = savedTitle;
+                document.title = savedTitle + ' - 旅行照片画廊';
+            }}
+
+            // 应用每张照片的用户数据
+            applyUserDataToCards();
+
+            // 更新删除计数
+            updateDeletedBar();
+
+            // 应用每行列数
+            var savedCols = GalleryStorage.getColumns();
+            var colsSelect = document.getElementById('grid-cols-select');
+            if (colsSelect) colsSelect.value = String(savedCols);
+            applyGridCols();
+        }});
+
+        // ---- 每行列数控制 ----
+        function applyGridCols() {{
+            var cols = GalleryStorage.getColumns();
+            var grid = document.getElementById('gallery-grid');
+            if (grid) {{
+                grid.style.setProperty('--grid-cols', cols);
+                // 在窄屏上自动限制列数
+                var w = window.innerWidth;
+                if (w <= 768) {{
+                    grid.style.setProperty('--grid-cols-768', Math.min(cols, 2));
+                }} else {{
+                    grid.style.setProperty('--grid-cols-768', Math.min(cols, 2));
+                }}
+            }}
+        }}
+
+        function changeGridCols(value) {{
+            var cols = parseInt(value);
+            GalleryStorage.setColumns(cols);
+            applyGridCols();
+            showToast('每行 ' + cols + ' 列');
+        }}
+
+        // 窗口大小变化时重新应用（处理响应式）
+        window.addEventListener('resize', function() {{
+            applyGridCols();
+        }});
+
+        // ---- 将用户数据应用到卡片 ----
+        function applyUserDataToCards() {{
+            for (var i = 0; i < ALL_PHOTOS.length; i++) {{
+                var pid = ALL_PHOTOS[i].id;
+                var data = GalleryStorage.getPhotoData(pid);
+                var card = document.querySelector('.photo-card[data-photo-id="' + pid + '"]');
+                if (!card) continue;
+
+                // 用户编辑的地点覆盖 EXIF 地点
+                if (data.location) {{
+                    var locEl = card.querySelector('.card-location');
+                    if (locEl) locEl.textContent = '📍 ' + data.location;
+                }}
+
+                // 显示备注
+                if (data.notes) {{
+                    var notesEl = card.querySelector('.card-notes');
+                    if (notesEl) {{
+                        notesEl.textContent = '📝 ' + data.notes;
+                        notesEl.classList.add('visible');
+                    }}
+                }}
+
+                // 隐藏已删除的照片
+                if (data.deleted) {{
+                    card.classList.add('deleted-hidden');
+                }}
+            }}
+        }}
+
+        // ---- 标题编辑 ----
+        function saveTitle() {{
+            var titleEl = document.getElementById('gallery-title');
+            var newTitle = titleEl.textContent.trim();
+            if (newTitle) {{
+                GalleryStorage.setTitle(newTitle);
+                document.title = newTitle + ' - 旅行照片画廊';
+                showToast('标题已保存');
+            }}
+        }}
+
+        // 标题失焦时自动保存
+        document.getElementById('gallery-title').addEventListener('blur', function() {{
+            var newTitle = this.textContent.trim();
+            var saved = GalleryStorage.getTitle();
+            if (newTitle && newTitle !== saved) {{
+                GalleryStorage.setTitle(newTitle);
+                document.title = newTitle + ' - 旅行照片画廊';
+                showToast('标题已保存');
+            }}
+        }});
+
+        // 回车保存标题
+        document.getElementById('gallery-title').addEventListener('keydown', function(e) {{
+            if (e.key === 'Enter') {{
+                e.preventDefault();
+                this.blur();
+            }}
+        }});
+
+        // ---- 删除功能 ----
+        function deletePhoto(photoId, event) {{
+            if (event) event.preventDefault();
+            if (!confirm('确定要删除这张照片吗？可以在下方恢复。')) return;
+            var data = GalleryStorage.getPhotoData(photoId);
+            data.deleted = true;
+            GalleryStorage.setPhotoData(photoId, data);
+            // 隐藏卡片
+            var card = document.querySelector('.photo-card[data-photo-id="' + photoId + '"]');
+            if (card) card.classList.add('deleted-hidden');
+            updateDeletedBar();
+            showToast('已删除');
+        }}
+
+        function restoreAllDeleted() {{
+            if (!confirm('确定要恢复所有已删除的照片吗？')) return;
+            for (var i = 0; i < ALL_PHOTOS.length; i++) {{
+                var pid = ALL_PHOTOS[i].id;
+                var data = GalleryStorage.getPhotoData(pid);
+                if (data.deleted) {{
+                    data.deleted = false;
+                    GalleryStorage.setPhotoData(pid, data);
+                    var card = document.querySelector('.photo-card[data-photo-id="' + pid + '"]');
+                    if (card) card.classList.remove('deleted-hidden');
+                }}
+            }}
+            updateDeletedBar();
+            showToast('已恢复全部');
+        }}
+
+        function updateDeletedBar() {{
+            var count = 0;
+            for (var i = 0; i < ALL_PHOTOS.length; i++) {{
+                var data = GalleryStorage.getPhotoData(ALL_PHOTOS[i].id);
+                if (data.deleted) count++;
+            }}
+            var bar = document.getElementById('deleted-bar');
+            var countEl = document.getElementById('deleted-count');
+            if (count > 0) {{
+                bar.classList.add('visible');
+                countEl.textContent = count;
+            }} else {{
+                bar.classList.remove('visible');
+            }}
+            // 更新副标题
+            var visible = ALL_PHOTOS.length - count;
+            var subtitle = document.getElementById('gallery-subtitle');
+            var firstDate = ALL_PHOTOS[ALL_PHOTOS.length - 1] ? ALL_PHOTOS[ALL_PHOTOS.length - 1].date_display : '';
+            var lastDate = ALL_PHOTOS[0] ? ALL_PHOTOS[0].date_display : '';
+            subtitle.textContent = '共 ' + visible + ' 张照片' + (count > 0 ? ' (已删除 ' + count + ' 张)' : '') + ' · ' + firstDate + ' ~ ' + lastDate;
+        }}
+
+        // ---- Toast 提示 ----
+        var toastTimer = null;
+        function showToast(msg) {{
+            var toast = document.getElementById('save-toast');
+            toast.textContent = msg;
+            toast.classList.add('visible');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(function() {{
+                toast.classList.remove('visible');
+            }}, 2000);
+        }}
+
+        // ---- 从详情页返回时刷新数据 ----
+        window.addEventListener('pageshow', function(event) {{
+            GalleryStorage.reload().then(function() {{
+                applyUserDataToCards();
+                updateDeletedBar();
+                var savedCols = GalleryStorage.getColumns();
+                var colsSelect = document.getElementById('grid-cols-select');
+                if (colsSelect) colsSelect.value = String(savedCols);
+                applyGridCols();
+            }});
+        }});
+    </script>
 </body>
 </html>
 '''
-
 
 def generate_photo_html(photos, total):
     """生成单张照片详情页 HTML（通过 JS 动态加载）。"""
@@ -913,13 +1570,18 @@ def generate_photo_html(photos, total):
             加载中...
         </div>
     </div>
+    <div class="save-toast" id="save-toast">已保存</div>
+    <div class="storage-indicator" id="storage-indicator" style="display:none;">
+        <span class="dot"></span>
+        <span id="storage-mode-text">加载中</span>
+    </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="js/storage.js"></script>
     <script src="js/photo-detail.js"></script>
 </body>
 </html>
 '''
-
 
 def generate_photo_detail_js():
     """生成照片详情页的 JavaScript。"""
@@ -961,6 +1623,76 @@ def generate_photo_detail_js():
         return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
+    // ---- Toast 提示 ----
+    var toastTimer = null;
+    function showToast(msg) {
+        var toast = document.getElementById('save-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.className = 'save-toast';
+            toast.id = 'save-toast';
+            document.body.appendChild(toast);
+        }
+        toast.textContent = msg;
+        toast.classList.add('visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function() {
+            toast.classList.remove('visible');
+        }, 2000);
+    }
+
+    // ---- 旋转功能 ----
+    var userRotation = 0;
+
+    function applyRotation() {
+        var img = document.getElementById('main-photo');
+        if (img) {
+            img.style.transform = 'rotate(' + userRotation + 'deg)';
+        }
+        var rotLabel = document.getElementById('rotation-label');
+        if (rotLabel) rotLabel.textContent = '旋转: ' + userRotation + '°';
+    }
+
+    function rotatePhoto(direction) {
+        userRotation = (userRotation + direction + 360) % 360;
+        var data = GalleryStorage.getPhotoData(photoId);
+        data.rotation = userRotation;
+        GalleryStorage.setPhotoData(photoId, data);
+        applyRotation();
+        showToast('已旋转 ' + userRotation + '°');
+    }
+
+    // ---- 地点编辑 ----
+    function saveLocation() {
+        var input = document.getElementById('location-input');
+        if (input) {
+            var data = GalleryStorage.getPhotoData(photoId);
+            data.location = input.value.trim();
+            GalleryStorage.setPhotoData(photoId, data);
+            showToast('地点已保存');
+        }
+    }
+
+    // ---- 备注编辑 ----
+    function saveNotes() {
+        var textarea = document.getElementById('notes-input');
+        if (textarea) {
+            var data = GalleryStorage.getPhotoData(photoId);
+            data.notes = textarea.value.trim();
+            GalleryStorage.setPhotoData(photoId, data);
+            showToast('备注已保存');
+        }
+    }
+
+    // ---- 删除功能 ----
+    function deletePhoto() {
+        if (!confirm('确定要删除这张照片吗？可以在画廊首页恢复。')) return;
+        var data = GalleryStorage.getPhotoData(photoId);
+        data.deleted = true;
+        GalleryStorage.setPhotoData(photoId, data);
+        window.location.href = 'index.html';
+    }
+
     // 构建页面
     function buildPage() {
         var prevBtn = prevPhoto
@@ -991,14 +1723,22 @@ def generate_photo_detail_js():
             return '<div class="metadata-row"><span class="label">' + escapeHtml(r.label) + '</span><span class="value">' + escapeHtml(r.value) + '</span></div>';
         }).join('');
 
-        var locationName = '';
-        var locationAddress = '';
+        // 原始 GPS 地点信息
+        var gpsLocationName = '';
+        var gpsLocationAddress = '';
         if (photo.location) {
-            locationName = escapeHtml(photo.location.location_name || '');
-            locationAddress = escapeHtml(photo.location.display_name || '');
+            gpsLocationName = photo.location.location_name || '';
+            gpsLocationAddress = photo.location.display_name || '';
         } else if (photo.location_summary) {
-            locationName = escapeHtml(photo.location_summary);
+            gpsLocationName = photo.location_summary;
         }
+
+        // 用户自定义地点（优先显示）
+        var userData = GalleryStorage.getPhotoData(photoId);
+        var userLocation = userData.location || '';
+        var userNotes = userData.notes || '';
+        userRotation = userData.rotation || 0;
+        var displayLocation = userLocation || gpsLocationName;
 
         var mapHtml = '';
         if (photo.latitude && photo.longitude) {
@@ -1013,33 +1753,61 @@ def generate_photo_detail_js():
             + '  <span class="photo-counter">' + (currentIndex + 1) + ' / ' + photos.length + '</span>'
             + '  <div class="nav-arrows">' + prevBtn + nextBtn + '</div>'
             + '</nav>'
+            // 主图片 + 旋转控制
             + '<div class="photo-main">'
-            + '  <img src="photos/' + photoId + '.jpg" alt="' + escapeHtml(photo.filename || '') + '">'
+            + '  <img id="main-photo" class="rotatable" src="photos/' + photoId + '.jpg" alt="' + escapeHtml(photo.filename || '') + '">'
+            + '  <div class="rotate-controls">'
+            + '    <button class="rotate-btn" onclick="rotatePhoto(-90)">↺ 向左旋转</button>'
+            + '    <button class="rotate-btn" onclick="rotatePhoto(90)">↻ 向右旋转</button>'
+            + '    <span id="rotation-label" style="font-size:0.82rem;color:var(--text-muted);align-self:center;">旋转: ' + userRotation + '°</span>'
+            + '  </div>'
             + '</div>'
             + '<div class="metadata-panel">'
+            // 拍摄信息
             + '  <div class="metadata-section">'
             + '    <h3>📷 拍摄信息</h3>'
             + metaRowsHtml
             + '  </div>'
+            // 拍摄地点（可编辑）
             + '  <div class="metadata-section">'
             + '    <h3>📍 拍摄地点</h3>'
-            + (locationName ? '<p style="margin-bottom:4px;font-weight:600;">' + locationName + '</p>' : '')
-            + (locationAddress ? '<p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:8px;">' + locationAddress + '</p>' : '')
+            // 可编辑的地点输入框
+            + '    <div class="editable-field">'
+            + '      <span class="field-label">地点</span>'
+            + '      <input type="text" class="field-input" id="location-input" value="' + escapeHtml(displayLocation) + '" placeholder="点击输入拍摄地点..." onblur="saveLocation()">'
+            + '    </div>'
+            // GPS 原始信息（如果有）
+            + (gpsLocationAddress ? '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:8px;">GPS 地址: ' + escapeHtml(gpsLocationAddress) + '</p>' : '')
             + (photo.latitude && photo.longitude ? '<p style="font-size:0.82rem;color:var(--text-muted);">坐标: ' + photo.latitude.toFixed(6) + ', ' + photo.longitude.toFixed(6) + '</p>' : '')
             + mapHtml
+            // 下载按钮
             + '    <a class="download-btn" href="photos/' + photoId + '.jpg" download>⬇ 下载原图</a>'
+            // 备注
+            + '    <div class="notes-section">'
+            + '      <h4>📝 备注</h4>'
+            + '      <textarea class="notes-textarea" id="notes-input" placeholder="点击添加备注..." onblur="saveNotes()">' + escapeHtml(userNotes) + '</textarea>'
+            + '    </div>'
+            // 删除按钮
+            + '    <button class="delete-photo-btn" onclick="deletePhoto()">🗑 删除此照片</button>'
             + '  </div>'
             + '</div>';
 
         document.getElementById('app').innerHTML = html;
 
+        // 应用旋转
+        applyRotation();
+
         // 初始化地图
         if (photo.latitude && photo.longitude) {
-            initMap(photo.latitude, photo.longitude, locationName);
+            initMap(photo.latitude, photo.longitude, displayLocation);
         }
 
         // 键盘导航
         document.addEventListener('keydown', function(e) {
+            // 如果焦点在输入框中，不触发导航
+            var activeTag = document.activeElement ? document.activeElement.tagName : '';
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
             if (e.key === 'ArrowLeft' && prevPhoto) {
                 window.location.href = 'photo.html?id=' + prevPhoto.id;
             } else if (e.key === 'ArrowRight' && nextPhoto) {
@@ -1096,13 +1864,456 @@ def generate_photo_detail_js():
         }).addTo(map);
     }
 
+    // 暴露函数供 onclick 调用
+    window.rotatePhoto = rotatePhoto;
+    window.saveLocation = saveLocation;
+    window.saveNotes = saveNotes;
+    window.deletePhoto = deletePhoto;
+
     // 更新页面标题
     document.title = (photo.date_display || '照片') + ' - 旅行照片画廊';
 
-    buildPage();
+    // ---- 等待存储初始化后渲染页面 ----
+    GalleryStorage.init().then(function() {
+        // 显示存储模式指示器
+        var indicator = document.getElementById('storage-indicator');
+        var modeText = document.getElementById('storage-mode-text');
+        if (indicator) {
+            indicator.style.display = 'flex';
+            if (GalleryStorage.isServerMode()) {
+                modeText.textContent = '数据已持久化';
+                indicator.classList.remove('local');
+            } else {
+                modeText.textContent = '本地模式';
+                indicator.classList.add('local');
+            }
+        }
+        buildPage();
+    });
 })();
 '''
 
+def generate_storage_js():
+    """生成共享存储模块 JavaScript。
+
+    双模式存储：优先使用服务器 API（HTTP 模式下）持久化到磁盘文件，
+    回退到 localStorage（file:// 模式下）。
+    """
+    return r'''
+/**
+ * GalleryStorage - 照片画廊共享存储模块
+ *
+ * 双模式存储：
+ * - HTTP 模式（通过 server.py 访问）：数据持久化到 user-data.json 文件
+ * - file:// 模式（直接打开 HTML）：数据存储在 localStorage
+ *
+ * 即使清除浏览器数据，只要通过 server.py 访问，数据仍然保留在磁盘上。
+ * 首次从 file:// 切换到 server 模式时，localStorage 中的数据会自动迁移到服务器。
+ */
+var GalleryStorage = (function() {
+    var data = {};          // 内存中的所有用户数据
+    var useServer = false;  // 是否使用服务器模式
+    var initPromise = null; // 初始化 Promise（防止重复初始化）
+
+    // 检测是否通过 HTTP 访问（即 server.py 在运行）
+    function isHttpMode() {
+        return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    }
+
+    // 从 localStorage 读取所有数据（不修改 localStorage）
+    function readFromLocalStorage() {
+        var result = {};
+        for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (key === 'gallery_title') {
+                result._title = localStorage.getItem(key);
+            } else if (key === 'gallery_grid_cols') {
+                result._gridCols = parseInt(localStorage.getItem(key)) || 3;
+            } else if (key && key.indexOf('photo_') === 0) {
+                try {
+                    result[key.substring(6)] = JSON.parse(localStorage.getItem(key));
+                } catch(e) {}
+            }
+        }
+        return result;
+    }
+
+    // 从服务器加载数据
+    function loadFromServer() {
+        return fetch('/api/data', { cache: 'no-store' })
+            .then(function(resp) {
+                if (!resp.ok) throw new Error('Server error: ' + resp.status);
+                return resp.json();
+            })
+            .then(function(serverData) {
+                serverData = serverData || {};
+                var serverEmpty = Object.keys(serverData).length === 0;
+
+                // 读取 localStorage 数据（用于迁移）
+                var localData = readFromLocalStorage();
+                var hasLocalData = Object.keys(localData).length > 0;
+
+                if (serverEmpty && hasLocalData) {
+                    // 迁移场景：服务器无数据但 localStorage 有数据
+                    // 将 localStorage 数据迁移到服务器
+                    data = localData;
+                    saveToServer();
+                } else {
+                    // 正常场景：使用服务器数据
+                    data = serverData;
+                }
+
+                useServer = true;
+                // 同步到 localStorage 作为缓存
+                syncToLocalStorage();
+            });
+    }
+
+    // 从 localStorage 加载数据
+    function loadFromLocalStorage() {
+        data = readFromLocalStorage();
+        useServer = false;
+    }
+
+    // 将内存数据同步到 localStorage（作为缓存）
+    function syncToLocalStorage() {
+        // 清除旧的 photo_ 开头的 key 和 gallery_title
+        var keysToRemove = [];
+        for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (key && (key.indexOf('photo_') === 0 || key === 'gallery_title' || key === 'gallery_grid_cols')) {
+                keysToRemove.push(key);
+            }
+        }
+        for (var j = 0; j < keysToRemove.length; j++) {
+            localStorage.removeItem(keysToRemove[j]);
+        }
+
+        // 写入新数据
+        for (var pid in data) {
+            if (pid === '_title') {
+                localStorage.setItem('gallery_title', data[pid]);
+            } else if (pid === '_gridCols') {
+                localStorage.setItem('gallery_grid_cols', String(data[pid]));
+            } else {
+                localStorage.setItem('photo_' + pid, JSON.stringify(data[pid]));
+            }
+        }
+    }
+
+    // 保存数据到服务器
+    function saveToServer() {
+        if (!useServer) return;
+        var body = JSON.stringify(data);
+        fetch('/api/data', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: body
+        }).catch(function(e) {
+            console.warn('服务器保存失败，数据已保存在本地缓存中:', e);
+        });
+    }
+
+    // 保存数据（localStorage 立即保存 + 服务器异步保存）
+    function persist() {
+        // 立即同步到 localStorage
+        syncToLocalStorage();
+        // 立即保存到服务器（本地服务器响应快，不需要防抖）
+        saveToServer();
+    }
+
+    // 页面卸载时确保数据保存到服务器
+    window.addEventListener('beforeunload', function() {
+        if (useServer && data) {
+            try {
+                navigator.sendBeacon('/api/data',
+                    new Blob([JSON.stringify(data)], { type: 'application/json' }));
+            } catch(e) {}
+        }
+    });
+
+    return {
+        /**
+         * 初始化存储。返回 Promise，完成后可安全读取数据。
+         * 在 HTTP 模式下会从服务器加载数据；在 file:// 模式下从 localStorage 加载。
+         * 首次从 file:// 切换到 server 模式时，自动迁移 localStorage 数据。
+         */
+        init: function() {
+            if (initPromise) return initPromise;
+            initPromise = new Promise(function(resolve) {
+                if (isHttpMode()) {
+                    loadFromServer().then(resolve).catch(function() {
+                        // 服务器不可用，回退到 localStorage
+                        loadFromLocalStorage();
+                        resolve();
+                    });
+                } else {
+                    loadFromLocalStorage();
+                    resolve();
+                }
+            });
+            return initPromise;
+        },
+
+        /**
+         * 重新加载数据（从详情页返回时调用）。
+         */
+        reload: function() {
+            initPromise = null;
+            return this.init();
+        },
+
+        /**
+         * 获取单张照片的用户数据。
+         */
+        getPhotoData: function(pid) {
+            return data[pid] || {};
+        },
+
+        /**
+         * 设置单张照片的用户数据并持久化。
+         */
+        setPhotoData: function(pid, photoData) {
+            data[pid] = photoData;
+            persist();
+        },
+
+        /**
+         * 获取画廊标题。
+         */
+        getTitle: function() {
+            return data._title || null;
+        },
+
+        /**
+         * 设置画廊标题并持久化。
+         */
+        setTitle: function(title) {
+            data._title = title;
+            persist();
+        },
+
+        /**
+         * 获取每行显示的列数。默认 3。
+         */
+        getColumns: function() {
+            return data._gridCols !== undefined ? data._gridCols : 3;
+        },
+
+        /**
+         * 设置每行显示的列数并持久化。
+         */
+        setColumns: function(cols) {
+            data._gridCols = cols;
+            persist();
+        },
+
+        /**
+         * 是否使用服务器模式（数据持久化到磁盘）。
+         */
+        isServerMode: function() {
+            return useServer;
+        },
+
+        /**
+         * 获取所有用户数据（用于调试）。
+         */
+        getAllData: function() {
+            return data;
+        }
+    };
+})();
+'''
+
+def generate_server_py():
+    """生成本地服务器脚本。
+
+    使用 Python 标准库提供：
+    - 静态文件服务（画廊网页）
+    - GET /api/data：读取 user-data.json
+    - POST /api/data：写入 user-data.json
+
+    用户运行 `python server.py` 后通过 http://localhost:8000 访问画廊，
+    所有编辑数据将持久化到 user-data.json 文件，清除浏览器数据后仍然保留。
+    """
+    return r'''#!/usr/bin/env python3
+"""
+照片画廊本地服务器
+
+提供静态文件服务和用户数据持久化 API。
+用户数据保存在 user-data.json 文件中，清除浏览器数据后仍然保留。
+
+用法:
+    python server.py [端口号]
+
+然后用浏览器打开 http://localhost:8000
+"""
+
+import os
+import sys
+import json
+import subprocess
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlparse
+
+# 数据文件路径（与本脚本同目录）
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(SCRIPT_DIR, 'user-data.json')
+
+
+class GalleryHandler(SimpleHTTPRequestHandler):
+    """处理静态文件和用户数据 API 的请求处理器。"""
+
+    def __init__(self, *args, **kwargs):
+        # 设置静态文件根目录为脚本所在目录
+        super().__init__(*args, directory=SCRIPT_DIR, **kwargs)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == '/api/data':
+            self._handle_get_data()
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == '/api/data':
+            self._handle_post_data()
+        else:
+            self.send_error(404, 'Not Found')
+
+    def do_OPTIONS(self):
+        """处理 CORS 预检请求。"""
+        self.send_response(200)
+        self._send_cors_headers()
+        self.end_headers()
+
+    def _send_cors_headers(self):
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+
+    def _handle_get_data(self):
+        """读取 user-data.json 并返回。"""
+        try:
+            if os.path.exists(DATA_FILE):
+                with open(DATA_FILE, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+            else:
+                data = {}
+        except Exception as e:
+            data = {}
+
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self._send_cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle_post_data(self):
+        """接收用户数据并保存到 user-data.json。"""
+        try:
+            content_length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(content_length)
+            data = json.loads(body.decode('utf-8'))
+
+            with open(DATA_FILE, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+
+            response = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(response)))
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(response)
+        except Exception as e:
+            error = json.dumps({'error': str(e)}).encode('utf-8')
+            self.send_response(500)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(error)))
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(error)
+
+    def log_message(self, format, *args):
+        # 简化日志输出
+        msg = format % args
+        if '/api/' in msg:
+            sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), msg))
+        # 静态文件请求不打印日志（减少噪音）
+
+
+def find_free_port(default_port=8000):
+    """查找可用端口。"""
+    import socket
+    for port in range(default_port, default_port + 10):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(('0.0.0.0', port))
+                return port
+        except OSError:
+            continue
+    return default_port
+
+
+def open_browser(url):
+    """跨平台打开浏览器。"""
+    try:
+        if sys.platform == 'win32':
+            os.startfile(url)
+        elif sys.platform == 'darwin':
+            subprocess.Popen(['open', url])
+        else:
+            subprocess.Popen(['xdg-open', url])
+    except Exception:
+        pass
+
+
+def main():
+    port = 8000
+    if len(sys.argv) > 1:
+        try:
+            port = int(sys.argv[1])
+        except ValueError:
+            pass
+
+    port = find_free_port(port)
+
+    server = HTTPServer(('0.0.0.0', port), GalleryHandler)
+
+    print()
+    print('=' * 50)
+    print('  照片画廊服务器')
+    print('=' * 50)
+    print()
+    print('  访问地址: http://localhost:%d' % port)
+    print('  数据文件: %s' % DATA_FILE)
+    print()
+    print('  所有编辑（标题、地点、备注、旋转、删除）')
+    print('  将保存在 user-data.json 文件中，')
+    print('  清除浏览器数据后仍然保留。')
+    print()
+    print('  按 Ctrl+C 停止服务器')
+    print('=' * 50)
+    print()
+
+    # 自动打开浏览器
+    open_browser('http://localhost:%d' % port)
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print('\n服务器已停止')
+        server.server_close()
+        sys.exit(0)
+
+
+if __name__ == '__main__':
+    main()
+'''
 
 # ============================================================
 # 主逻辑
@@ -1127,7 +2338,6 @@ def scan_photos(input_dir):
         sys.exit(1)
 
     return photos
-
 
 def generate_gallery(input_dir, output_dir, title="旅行记忆"):
     """生成完整的照片画廊网站。"""
@@ -1197,6 +2407,10 @@ def generate_gallery(input_dir, output_dir, title="旅行记忆"):
     js_path = output_path / 'js' / 'photo-detail.js'
     js_path.write_text(generate_photo_detail_js(), encoding='utf-8')
 
+    # 生成共享存储模块
+    storage_js_path = output_path / 'js' / 'storage.js'
+    storage_js_path.write_text(generate_storage_js(), encoding='utf-8')
+
     # 生成首页
     print("🏠 正在生成画廊首页...")
     index_path = output_path / 'index.html'
@@ -1207,14 +2421,24 @@ def generate_gallery(input_dir, output_dir, title="旅行记忆"):
     photo_html_path = output_path / 'photo.html'
     photo_html_path.write_text(generate_photo_html(all_photos, len(all_photos)), encoding='utf-8')
 
+    # 生成本地服务器脚本
+    print("🖥️  正在生成本地服务器脚本...")
+    server_path = output_path / 'server.py'
+    server_path.write_text(generate_server_py(), encoding='utf-8')
+
     # 输出总结
     print(f"\n{'='*50}")
     print(f"✨ 画廊生成完成!")
     print(f"   输出目录: {output_path.absolute()}")
     print(f"   照片数量: {len(all_photos)}")
-    print(f"   打开方式: 用浏览器打开 {output_path.absolute() / 'index.html'}")
+    print(f"")
+    print(f"   📂 直接浏览（数据保存在浏览器）:")
+    print(f"      用浏览器打开 {output_path.absolute() / 'index.html'}")
+    print(f"")
+    print(f"   🖥️  推荐方式（数据持久化到文件，清除浏览器数据不丢失）:")
+    print(f"      python {output_path.absolute() / 'server.py'}")
+    print(f"      然后浏览器打开 http://localhost:8000")
     print(f"{'='*50}\n")
-
 
 # ============================================================
 # CLI 入口
@@ -1238,7 +2462,6 @@ def main():
 
     args = parser.parse_args()
     generate_gallery(args.input, args.output, args.title)
-
 
 if __name__ == '__main__':
     main()
